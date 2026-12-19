@@ -20,7 +20,7 @@ func (a *App) newVersionCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out := a.out()
-			fmt.Fprintf(out, "agore %s (commit %s, built %s)\n", version.BuildVersion, version.Commit, version.Date)
+			_, _ = fmt.Fprintf(out, "agore %s (commit %s, built %s)\n", version.BuildVersion, version.Commit, version.Date)
 			mgr, err := a.newManager()
 			if err != nil {
 				return err
@@ -30,12 +30,12 @@ func (a *App) newVersionCmd() *cobra.Command {
 				return err
 			}
 			if len(discovered) == 0 {
-				fmt.Fprintln(out, "plugins: none")
+				_, _ = fmt.Fprintln(out, "plugins: none")
 				return nil
 			}
-			fmt.Fprintln(out, "plugins:")
+			_, _ = fmt.Fprintln(out, "plugins:")
 			for _, p := range discovered {
-				fmt.Fprintf(out, "  %s %s (%s) %s\n", p.Name, p.Version, p.Source, p.Path)
+				_, _ = fmt.Fprintf(out, "  %s %s (%s) %s\n", p.Name, p.Version, p.Source, p.Path)
 			}
 			return nil
 		},
@@ -47,7 +47,7 @@ func (a *App) newDoctorCmd(configPath *string) *cobra.Command {
 		Use:   "doctor",
 		Short: "Verify configuration, plugin directory, discovered plugins and GitHub token",
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(_ *cobra.Command, _ []string) error {
 			type check struct {
 				name   string
 				status string
@@ -137,7 +137,7 @@ func (a *App) newDoctorCmd(configPath *string) *cobra.Command {
 
 			failures := 0
 			for _, c := range checks {
-				fmt.Fprintf(a.out(), "[%s] %s: %s\n", c.status, c.name, c.detail)
+				_, _ = fmt.Fprintf(a.out(), "[%s] %s: %s\n", c.status, c.name, c.detail)
 				if c.status == "fail" {
 					failures++
 				}

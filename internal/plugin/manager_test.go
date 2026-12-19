@@ -281,3 +281,61 @@ func TestResolveCommandConstraintMatchesForExactAndMajor(t *testing.T) {
 	}
 	_ = version.Constraint{}
 }
+
+func TestResolveCommandConfigPathFallback(t *testing.T) {
+	dataDir := t.TempDir()
+	pathDir := t.TempDir()
+	pathBinary := filepath.Join(pathDir, "agore-skill")
+	writeScript(t, pathBinary, `if [ "$1" = "--version" ]; then echo "agore-skill v0.4.2"; else echo "path"; fi`)
+	getenv := func(key string) string {
+		if key == "PATH" {
+			return pathDir
+		}
+		return ""
+	}
+	mgr := NewManager(dataDir, NewGitHubClient("http://127.0.0.1:1", ""), getenv)
+
+	// Unconstrained agore.yaml entry falls back to a Homebrew/mise PATH binary.
+	latest, err := ParseSpec("skill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := mgr.ResolveCommand("skill", &latest)
+	if err != nil {
+		t.Fatalf("resolve unconstrained config via PATH: %v", err)
+	}
+	if res.Source != "path" || res.Path != pathBinary {
+		t.Errorf("unconstrained PATH resolve = %+v", res)
+	}
+
+	// Constrained agore.yaml entry accepts a PATH binary whose probed version matches.
+	exact, _ := ParseSpec("skill@0.4.2")
+	res, err = mgr.ResolveCommand("skill", &exact)
+	if err != nil {
+		t.Fatalf("resolve matching constrained config via PATH: %v", err)
+	}
+	if res.Source != "path" || res.Path != pathBinary || res.Version != "0.4.2" {
+		t.Errorf("matching constrained PATH resolve = %+v", res)
+	}
+
+	// A non-matching PATH binary is rejected with an actionable error.
+	minor, _ := ParseSpec("skill@0.5")
+	_, err = mgr.ResolveCommand("skill", &minor)
+	if err == nil || !strings.Contains(err.Error(), "agore plugin sync") || !strings.Contains(err.Error(), "agore plugin install skill@0.5") {
+		t.Errorf("non-matching constrained PATH error = %v", err)
+	}
+
+	// A PATH binary without a parseable version cannot satisfy a constraint.
+	unknownPathDir := t.TempDir()
+	writeScript(t, filepath.Join(unknownPathDir, "agore-skill"), `echo "not a version"`)
+	mgr.Getenv = func(key string) string {
+		if key == "PATH" {
+			return unknownPathDir
+		}
+		return ""
+	}
+	_, err = mgr.ResolveCommand("skill", &exact)
+	if err == nil || !strings.Contains(err.Error(), "agore plugin sync") {
+		t.Errorf("unparseable PATH version error = %v", err)
+	}
+}

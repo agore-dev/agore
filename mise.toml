@@ -1,0 +1,52 @@
+[tools]
+# Go version pinned to the latest patched 1.26 release so govulncheck has no
+# reachable standard-library findings. The module floor is go 1.26.0.
+go = "1.26.12"
+golangci-lint = "2.15.0"
+actionlint = "1.7.12"
+shellcheck = "0.12.0"
+goreleaser = "2.20.3"
+
+[settings]
+activate_aggressive = true
+
+[tasks.build]
+description = "Build the CLI into bin/ (local builds report the dev version)"
+run = 'go build -trimpath -o bin/agore ./cmd/agore'
+
+[tasks.vet]
+description = "Run go vet"
+run = "go vet ./..."
+
+[tasks.test]
+description = "Run the unit tests"
+run = "go test ./..."
+
+[tasks."test:race"]
+description = "Run the unit tests with the race detector and coverage"
+run = "go test -race -cover ./..."
+
+[tasks.fmt]
+description = "Check formatting with gofmt"
+run = '''
+unformatted="$(gofmt -l .)"
+if [ -n "$unformatted" ]; then
+  echo "gofmt needed for:" >&2
+  echo "$unformatted" >&2
+  exit 1
+fi
+'''
+
+[tasks.lint]
+description = "Run gofmt, go vet, golangci-lint, actionlint and goreleaser check"
+run = [
+  "mise run fmt",
+  "go vet ./...",
+  "golangci-lint run ./...",
+  "actionlint",
+  "goreleaser check",
+]
+
+[tasks.ci]
+description = "Build, vet, check formatting and run race tests with coverage"
+depends = ["fmt", "vet", "test:race", "build"]

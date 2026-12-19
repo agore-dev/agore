@@ -79,12 +79,12 @@ func extractTarGz(archivePath string, candidates []string, targetPath string) er
 	if err != nil {
 		return fmt.Errorf("open archive %s: %w", archivePath, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	gz, err := gzip.NewReader(f)
 	if err != nil {
 		return fmt.Errorf("read gzip archive %s: %w", archivePath, err)
 	}
-	defer gz.Close()
+	defer func() { _ = gz.Close() }()
 	tr := tar.NewReader(gz)
 	set := candidateMatcher(candidates)
 	for {
@@ -101,7 +101,7 @@ func extractTarGz(archivePath string, candidates []string, targetPath string) er
 		if !entryMatches(hdr.Name, set) {
 			continue
 		}
-		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
+		if hdr.Typeflag != tar.TypeReg {
 			return fmt.Errorf("archive entry %q is not a regular file", hdr.Name)
 		}
 		if err := writeExecutableAtomic(targetPath, tr); err != nil {
@@ -117,7 +117,7 @@ func extractZip(archivePath string, candidates []string, targetPath string) erro
 	if err != nil {
 		return fmt.Errorf("open zip archive %s: %w", archivePath, err)
 	}
-	defer zr.Close()
+	defer func() { _ = zr.Close() }()
 	set := candidateMatcher(candidates)
 	for _, f := range zr.File {
 		if err := validateArchiveEntryName(f.Name); err != nil {

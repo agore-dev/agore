@@ -88,3 +88,83 @@ func TestStoreMetadataRoundTrip(t *testing.T) {
 		t.Fatalf("metadata = %+v", got)
 	}
 }
+
+func envMap(values map[string]string) func(string) string {
+	return func(key string) string { return values[key] }
+}
+
+func TestDataDirAndCacheDirForOS(t *testing.T) {
+	cases := []struct {
+		name      string
+		goos      string
+		env       map[string]string
+		wantData  string
+		wantCache string
+	}{
+		{
+			name:      "unix with XDG variables",
+			goos:      "linux",
+			env:       map[string]string{"XDG_DATA_HOME": "/xdg/data", "XDG_CACHE_HOME": "/xdg/cache"},
+			wantData:  filepath.Join("/xdg/data", "agore"),
+			wantCache: filepath.Join("/xdg/cache", "agore"),
+		},
+		{
+			name:      "windows with LOCALAPPDATA",
+			goos:      "windows",
+			env:       map[string]string{"LOCALAPPDATA": `C:\Users\tester\AppData\Local`, "XDG_DATA_HOME": "/ignored", "XDG_CACHE_HOME": "/ignored"},
+			wantData:  `C:\Users\tester\AppData\Local\agore`,
+			wantCache: `C:\Users\tester\AppData\Local\agore\Cache`,
+		},
+		{
+			name:      "windows with trailing separator in LOCALAPPDATA",
+			goos:      "windows",
+			env:       map[string]string{"LOCALAPPDATA": `C:\Users\tester\AppData\Local\`},
+			wantData:  `C:\Users\tester\AppData\Local\agore`,
+			wantCache: `C:\Users\tester\AppData\Local\agore\Cache`,
+		},
+		{
+			name:      "windows falls back to USERPROFILE",
+			goos:      "windows",
+			env:       map[string]string{"USERPROFILE": `D:\Profiles\tester`},
+			wantData:  `D:\Profiles\tester\AppData\Local\agore`,
+			wantCache: `D:\Profiles\tester\AppData\Local\agore\Cache`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := dataDirForOS(tc.goos, envMap(tc.env))
+			if err != nil {
+				t.Fatalf("dataDirForOS: %v", err)
+			}
+			if data != tc.wantData {
+				t.Errorf("dataDirForOS = %q, want %q", data, tc.wantData)
+			}
+			cache, err := cacheDirForOS(tc.goos, envMap(tc.env))
+			if err != nil {
+				t.Fatalf("cacheDirForOS: %v", err)
+			}
+			if cache != tc.wantCache {
+				t.Errorf("cacheDirForOS = %q, want %q", cache, tc.wantCache)
+			}
+		})
+	}
+}
+
+func TestDataDirAndCacheDirUnixHomeFallback(t *testing.T) {
+	t.Setenv("HOME", "/home/tester")
+	env := envMap(map[string]string{"HOME": "/home/tester"})
+	data, err := dataDirForOS("linux", env)
+	if err != nil {
+		t.Fatalf("dataDirForOS: %v", err)
+	}
+	if want := filepath.Join("/home/tester", ".local", "share", "agore"); data != want {
+		t.Errorf("dataDirForOS = %q, want %q", data, want)
+	}
+	cache, err := cacheDirForOS("linux", env)
+	if err != nil {
+		t.Fatalf("cacheDirForOS: %v", err)
+	}
+	if want := filepath.Join("/home/tester", ".cache", "agore"); cache != want {
+		t.Errorf("cacheDirForOS = %q, want %q", cache, want)
+	}
+}

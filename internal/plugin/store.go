@@ -15,11 +15,31 @@ import (
 	"github.com/agore-dev/agore/internal/version"
 )
 
-// DataDir returns the agore data directory. It honours XDG_DATA_HOME and falls
-// back to ~/.local/share/agore (standard XDG layout).
+// DataDir returns the agore data directory for the current operating system.
+// On Unix it honours XDG_DATA_HOME and falls back to ~/.local/share/agore
+// (standard XDG layout). On Windows it uses %LOCALAPPDATA%\agore, matching
+// agore-dev/setup-agore.
 func DataDir(getenv func(string) string) (string, error) {
+	return dataDirForOS(runtime.GOOS, getenv)
+}
+
+// CacheDir returns the agore cache directory for the current operating system.
+// On Unix it uses XDG_CACHE_HOME or ~/.cache/agore; on Windows it uses
+// %LOCALAPPDATA%\agore\Cache.
+func CacheDir(getenv func(string) string) (string, error) {
+	return cacheDirForOS(runtime.GOOS, getenv)
+}
+
+func dataDirForOS(goos string, getenv func(string) string) (string, error) {
 	if getenv == nil {
 		getenv = os.Getenv
+	}
+	if goos == "windows" {
+		base, err := windowsLocalAppData(getenv)
+		if err != nil {
+			return "", fmt.Errorf("cannot determine data directory: %w", err)
+		}
+		return joinWindows(base, "agore"), nil
 	}
 	if xdg := strings.TrimSpace(getenv("XDG_DATA_HOME")); xdg != "" {
 		return filepath.Join(xdg, "agore"), nil
@@ -35,10 +55,16 @@ func DataDir(getenv func(string) string) (string, error) {
 	return filepath.Join(home, ".local", "share", "agore"), nil
 }
 
-// CacheDir returns the agore cache directory (XDG_CACHE_HOME or ~/.cache).
-func CacheDir(getenv func(string) string) (string, error) {
+func cacheDirForOS(goos string, getenv func(string) string) (string, error) {
 	if getenv == nil {
 		getenv = os.Getenv
+	}
+	if goos == "windows" {
+		base, err := windowsLocalAppData(getenv)
+		if err != nil {
+			return "", fmt.Errorf("cannot determine cache directory: %w", err)
+		}
+		return joinWindows(base, "agore", "Cache"), nil
 	}
 	if xdg := strings.TrimSpace(getenv("XDG_CACHE_HOME")); xdg != "" {
 		return filepath.Join(xdg, "agore"), nil
@@ -52,6 +78,42 @@ func CacheDir(getenv func(string) string) (string, error) {
 		}
 	}
 	return filepath.Join(home, ".cache", "agore"), nil
+}
+
+func windowsLocalAppData(getenv func(string) string) (string, error) {
+	if base := strings.TrimSpace(getenv("LOCALAPPDATA")); base != "" {
+		return base, nil
+	}
+	if profile := strings.TrimSpace(getenv("USERPROFILE")); profile != "" {
+		return joinWindows(profile, "AppData", "Local"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		if h := strings.TrimSpace(getenv("HOME")); h != "" {
+			home = h
+		} else {
+			return "", fmt.Errorf("LOCALAPPDATA and USERPROFILE are not set: %w", err)
+		}
+	}
+	return joinWindows(home, "AppData", "Local"), nil
+}
+
+// joinWindows joins path components with the Windows separator regardless of
+// the host operating system, so path resolution is testable everywhere.
+func joinWindows(parts ...string) string {
+	cleaned := make([]string, 0, len(parts))
+	for i := range parts {
+		part := parts[i]
+		if i == 0 {
+			part = strings.TrimRight(part, `\/`)
+		} else {
+			part = strings.Trim(part, `\/`)
+		}
+		if part != "" {
+			cleaned = append(cleaned, part)
+		}
+	}
+	return strings.Join(cleaned, `\`)
 }
 
 // Store manages the versioned managed plugin directory and the local link

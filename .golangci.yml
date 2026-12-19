@@ -1,0 +1,22 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: standard
+  enable:
+    - misspell
+    - revive
+  exclusions:
+    rules:
+      # Tests exercise intentionally invalid inputs; exported-comment and
+      # naming style rules add noise there without catching bugs.
+      - path: _test\.go
+        linters:
+          - revive
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

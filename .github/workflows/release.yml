@@ -1,10 +1,16 @@
-name: Release
+name: Release CLI
 
-# Only semantic version tags vX.Y.Z trigger a release.
+# CLI releases use vX.Y.Z.
 on:
   push:
     tags:
       - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build snapshot artifacts only (no publish, no signing)"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -20,27 +26,73 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - name: Verify tag is on release or main branch
+        if: github.event_name == 'push'
+        # Full validation already ran on the PR into `release` (or `main` while
+        # no release branch exists); publishing a tag only proves the commit
+        # came through that branch.
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+          base="origin/main"
+          if git rev-parse --verify --quiet refs/remotes/origin/release >/dev/null; then
+            base="origin/release"
+          fi
+          git merge-base --is-ancestor "$GITHUB_SHA" "$base"
+
+      - name: Install pinned Go toolchain
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          go-version-file: go.mod
           cache: true
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@v3
+        # Tag pushes and an explicit dry_run=false dispatch publish normally.
+        # A manual run defaults to dry_run=true and never touches OIDC/cosign.
+        if: github.event_name == 'push' || github.event.inputs.dry_run == 'false'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v2.6.6
 
-      - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v6
+      - name: Verify Homebrew tap token is configured
+        if: github.event_name == 'push' || github.event.inputs.dry_run == 'false'
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "${HOMEBREW_TAP_TOKEN}" ]; then
+            echo "::error::HOMEBREW_TAP_TOKEN is not configured; add the secret before publishing"
+            exit 1
+          fi
+
+      - name: Run GoReleaser (snapshot dry run)
+        # Anything other than an explicit "false" dispatch is a dry run, so a
+        # missing/unsupported inputs value can never publish by accident.
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run != 'false'
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: "2.20.3"
+          args: release --snapshot --clean --skip=publish,sign
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: List snapshot artifacts (dry run)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run != 'false'
+        run: |
+          test -f dist/checksums.txt
+          find dist -maxdepth 1 -type f -printf '%f\n' | sort
+
+      - name: Run GoReleaser (publish)
+        if: github.event_name == 'push' || github.event.inputs.dry_run == 'false'
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
           version: "2.20.3"
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}

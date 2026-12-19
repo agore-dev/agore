@@ -28,17 +28,20 @@ builds:
       - -X github.com/agore-dev/agore/internal/version.Date={{.Date}}
 
 archives:
-  - id: default
+  - id: agore
     ids:
       - agore
-    name_template: >-
-      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     formats:
       - tar.gz
     format_overrides:
       - goos: windows
         formats:
           - zip
+    files:
+      - LICENSE
+      - README.md
+      - CHANGELOG.md
 
 checksum:
   name_template: checksums.txt
@@ -75,3 +78,30 @@ signs:
       - "--output-signature=${signature}"
       - "--output-certificate=${certificate}"
       - "${artifact}"
+
+homebrew_casks:
+  - name: agore
+    ids:
+      - agore
+    binaries:
+      - agore
+    repository:
+      owner: agore-dev
+      name: homebrew-tap
+      branch: main
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    directory: Casks
+    homepage: "https://agore.dev"
+    description: "Unified CLI and plugin manager for the Agore ecosystem."
+    license: "Apache-2.0"
+    skip_upload: auto
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/agore"]
+          end
+    commit_author:
+      name: "github-actions[bot]"
+      email: "41898282+github-actions[bot]@users.noreply.github.com"
+    commit_msg_template: "Brew cask update for {{ .ProjectName }} version {{ .Tag }}"

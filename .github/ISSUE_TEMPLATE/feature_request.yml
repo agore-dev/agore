@@ -1,0 +1,62 @@
+name: Feature request
+description: Propose a new capability or an improvement to an existing one
+title: "[feat]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        `agore` keeps a small top-level surface (`plugin`, `version`, `doctor`, `completion`) and dispatches
+        `agore <plugin> [args...]` directly to plugin binaries. Proposals that add a new built-in command need a
+        strong justification against that constraint.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What workflow is hard or impossible today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Describe the command, flag, behavior or document you want.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - plugin install
+        - plugin add / sync
+        - plugin update / remove
+        - plugin list / link / unlink
+        - version / doctor
+        - completion
+        - config (agore.yaml)
+        - release / packaging
+        - documentation
+        - CI or tooling
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and discussions for this request.
+          required: true
+        - label: This request does not introduce custom AGORE_* environment variables, and versions stay canonical without a leading v.
+          required: true

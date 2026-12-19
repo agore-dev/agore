@@ -107,27 +107,31 @@ func (c *GitHubClient) newRequest(ctx context.Context, method, rawURL, accept st
 }
 
 func (c *GitHubClient) getJSON(ctx context.Context, path string, out any) error {
-	rawURL := c.BaseURL + path
+	_, err := c.getJSONWithHeaders(ctx, c.BaseURL+path, out)
+	return err
+}
+
+func (c *GitHubClient) getJSONWithHeaders(ctx context.Context, rawURL string, out any) (http.Header, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, rawURL, "application/vnd.github+json")
 	if err != nil {
-		return fmt.Errorf("create GitHub request: %w", err)
+		return nil, fmt.Errorf("create GitHub request: %w", err)
 	}
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
-		return fmt.Errorf("request %s: %w", rawURL, err)
+		return nil, fmt.Errorf("request %s: %w", rawURL, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 20<<20))
 	if err != nil {
-		return fmt.Errorf("read response %s: %w", rawURL, err)
+		return nil, fmt.Errorf("read response %s: %w", rawURL, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return &apiError{StatusCode: resp.StatusCode, URL: rawURL, Body: string(body)}
+		return resp.Header, &apiError{StatusCode: resp.StatusCode, URL: rawURL, Body: string(body)}
 	}
 	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("decode GitHub response %s: %w", rawURL, err)
+		return resp.Header, fmt.Errorf("decode GitHub response %s: %w", rawURL, err)
 	}
-	return nil
+	return resp.Header, nil
 }
 
 func releasePath(owner, repo, suffix string) string {
@@ -156,37 +160,126 @@ func (c *GitHubClient) ResolveRelease(ctx context.Context, owner, repo string, c
 		}
 		return c.resolveFromList(ctx, owner, repo, constraint)
 	}
+	if constraint.Kind == version.ConstraintExact {
+		// Exact versions resolve directly by tag in O(1), even in repositories
+		// with more than 100 releases.
+		if rel, ok, err := c.resolveExactTag(ctx, owner, repo, constraint); err != nil {
+			return Release{}, err
+		} else if ok {
+			return rel, nil
+		}
+	}
 	return c.resolveFromList(ctx, owner, repo, constraint)
 }
 
-func (c *GitHubClient) resolveFromList(ctx context.Context, owner, repo string, constraint version.Constraint) (Release, error) {
-	var releases []Release
-	if err := c.getJSON(ctx, releasePath(owner, repo, "?per_page=100"), &releases); err != nil {
-		return Release{}, err
+// resolveExactTag looks up /releases/tags/v<version>, falling back to
+// /releases/tags/<version> when the first tag is not found.
+func (c *GitHubClient) resolveExactTag(ctx context.Context, owner, repo string, constraint version.Constraint) (Release, bool, error) {
+	want, ok := constraint.ExactVersion()
+	if !ok {
+		return Release{}, false, nil
 	}
-	var best Release
-	found := false
-	for _, rel := range releases {
+	for _, tag := range version.TagCandidates(want) {
+		var rel Release
+		err := c.getJSON(ctx, releasePath(owner, repo, "/tags/"+url.PathEscape(tag)), &rel)
+		if err != nil {
+			var apiErr *apiError
+			if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+				continue
+			}
+			return Release{}, false, err
+		}
 		if rel.Draft || rel.Prerelease {
 			continue
 		}
-		v, err := version.ParseReleaseTag(rel.TagName)
-		if err != nil || v.IsPrerelease() {
+		v, parseErr := version.ParseReleaseTag(rel.TagName)
+		if parseErr != nil || v.IsPrerelease() || v.Compare(want) != 0 || !constraint.Matches(v) {
 			continue
 		}
-		if !constraint.Matches(v) {
-			continue
+		rel.Version = v
+		return rel, true, nil
+	}
+	return Release{}, false, nil
+}
+
+const maxReleaseListPages = 5
+
+func (c *GitHubClient) resolveFromList(ctx context.Context, owner, repo string, constraint version.Constraint) (Release, error) {
+	nextURL := c.BaseURL + releasePath(owner, repo, "?per_page=100")
+	var best Release
+	found := false
+	for page := 0; page < maxReleaseListPages && nextURL != ""; page++ {
+		var releases []Release
+		headers, err := c.getJSONWithHeaders(ctx, nextURL, &releases)
+		if err != nil {
+			return Release{}, err
 		}
-		if !found || v.Compare(best.Version) > 0 {
-			rel.Version = v
-			best = rel
-			found = true
+		for _, rel := range releases {
+			if rel.Draft || rel.Prerelease {
+				continue
+			}
+			v, err := version.ParseReleaseTag(rel.TagName)
+			if err != nil || v.IsPrerelease() {
+				continue
+			}
+			if !constraint.Matches(v) {
+				continue
+			}
+			if !found || v.Compare(best.Version) > 0 {
+				rel.Version = v
+				best = rel
+				found = true
+			}
 		}
+		nextURL = nextLinkURL(headers.Get("Link"), nextURL)
 	}
 	if !found {
 		return Release{}, fmt.Errorf("no stable release of %s/%s matches %s", owner, repo, constraintDisplay(constraint))
 	}
 	return best, nil
+}
+
+// nextLinkURL extracts the rel="next" target from a GitHub Link header and
+// resolves it against the current request URL, keeping per_page=100.
+func nextLinkURL(linkHeader, currentURL string) string {
+	if strings.TrimSpace(linkHeader) == "" {
+		return ""
+	}
+	for _, part := range strings.Split(linkHeader, ",") {
+		sections := strings.Split(strings.TrimSpace(part), ";")
+		if len(sections) < 2 {
+			continue
+		}
+		target := strings.TrimSpace(sections[0])
+		if !strings.HasPrefix(target, "<") || !strings.HasSuffix(target, ">") {
+			continue
+		}
+		isNext := false
+		for _, param := range sections[1:] {
+			p := strings.TrimSpace(param)
+			if p == `rel="next"` || p == "rel=next" {
+				isNext = true
+				break
+			}
+		}
+		if !isNext {
+			continue
+		}
+		ref, err := url.Parse(strings.Trim(target, "<>"))
+		if err != nil {
+			return ""
+		}
+		current, err := url.Parse(currentURL)
+		if err != nil {
+			return ""
+		}
+		resolved := current.ResolveReference(ref)
+		q := resolved.Query()
+		q.Set("per_page", "100")
+		resolved.RawQuery = q.Encode()
+		return resolved.String()
+	}
+	return ""
 }
 
 func constraintDisplay(c version.Constraint) string {
@@ -210,7 +303,7 @@ func (c *GitHubClient) GetBytes(ctx context.Context, rawURL string, limit int64)
 	if err != nil {
 		return nil, fmt.Errorf("download %s: %w", rawURL, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		return nil, &apiError{StatusCode: resp.StatusCode, URL: rawURL, Body: string(body)}
@@ -242,7 +335,7 @@ func (c *GitHubClient) Download(ctx context.Context, rawURL string, w io.Writer)
 	if err != nil {
 		return 0, fmt.Errorf("download %s: %w", rawURL, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		return 0, &apiError{StatusCode: resp.StatusCode, URL: rawURL, Body: string(body)}

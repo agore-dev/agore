@@ -57,7 +57,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	root.SetOut(a.out())
 	root.SetErr(a.err())
 	if err := root.ExecuteContext(ctx); err != nil {
-		fmt.Fprintln(a.err(), "error:", err)
+		_, _ = fmt.Fprintln(a.err(), "error:", err)
 		return 1
 	}
 	return 0
@@ -300,7 +300,7 @@ func (a *App) resolvePlugin(name, configPath string) (plugin.Resolved, error) {
 func (a *App) dispatchPlugin(ctx context.Context, name string, pluginArgs []string, configPath string) int {
 	res, err := a.resolvePlugin(name, configPath)
 	if err != nil {
-		fmt.Fprintln(a.err(), "error:", err)
+		_, _ = fmt.Fprintln(a.err(), "error:", err)
 		return 1
 	}
 	return a.runResolved(ctx, res, pluginArgs)
@@ -309,7 +309,7 @@ func (a *App) dispatchPlugin(ctx context.Context, name string, pluginArgs []stri
 func (a *App) runResolved(ctx context.Context, res plugin.Resolved, pluginArgs []string) int {
 	code, err := a.runner().Run(ctx, res.Path, pluginArgs, a.in(), a.out(), a.err(), os.Environ())
 	if err != nil {
-		fmt.Fprintln(a.err(), "error:", err)
+		_, _ = fmt.Fprintln(a.err(), "error:", err)
 		if code == 0 {
 			return 1
 		}

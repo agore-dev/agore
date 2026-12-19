@@ -1,0 +1,76 @@
+name: Bug report
+description: Report a reproducible defect in the agore CLI or its documentation
+title: "[bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please do not include secrets, tokens or private repository URLs.
+        For a security vulnerability, use the private advisory flow linked on the new-issue page instead of this form.
+
+  - type: input
+    id: version
+    attributes:
+      label: agore version
+      description: Output of `agore version`, or the commit SHA if built from source.
+      placeholder: agore 0.1.0 (commit abc1234, built 2026-12-19)
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, architecture, Go version and terminal, if relevant.
+      placeholder: macOS 15.1 arm64, Go 1.26.12, iTerm2
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest command sequence that shows the problem.
+      render: bash
+      placeholder: |
+        agore plugin install skill@0.4
+        agore skill --help
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the full error output and exit code.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: Relevant agore.yaml and command output
+      description: Redact repository names and paths you cannot share.
+      render: yaml
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues for the same problem.
+          required: true
+        - label: I understand plugin installs verify SHA-256 checksums and refuse tampered archives.
+          required: true

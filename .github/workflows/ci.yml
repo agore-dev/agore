@@ -16,35 +16,49 @@ concurrency:
 
 jobs:
   test:
-    name: Vet, test and build
+    name: Verify, test and build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - name: Install pinned tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          go-version-file: go.mod
           cache: true
 
       - name: Verify modules
-        run: go mod verify
+        run: mise exec -- go mod verify
+
+      - name: Check formatting
+        run: |
+          unformatted="$(mise exec -- gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "gofmt needed for:" >&2
+            echo "$unformatted" >&2
+            exit 1
+          fi
 
       - name: Vet
-        run: go vet ./...
+        run: mise exec -- go vet ./...
+
+      - name: Lint
+        run: mise exec -- golangci-lint run ./...
 
       - name: Test (race + coverage)
-        run: go test -race -cover ./...
+        run: mise exec -- go test -race -count=1 -cover ./...
 
       - name: Build
-        run: go build -o bin/agore ./cmd/agore
+        run: mise exec -- go build -o bin/agore ./cmd/agore
 
       - name: Cross-compile check
         run: |
-          GOOS=linux GOARCH=arm64 go build ./...
-          GOOS=darwin GOARCH=arm64 go build ./...
-          GOOS=windows GOARCH=amd64 go build ./...
+          GOOS=linux GOARCH=arm64 mise exec -- go build ./...
+          GOOS=darwin GOARCH=arm64 mise exec -- go build ./...
+          GOOS=windows GOARCH=amd64 mise exec -- go build ./...
+
+      - name: Check GoReleaser configuration
+        run: mise exec -- goreleaser check

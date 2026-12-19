@@ -89,7 +89,8 @@ type Resolved struct {
 
 // ResolveCommand implements the deterministic resolution priority:
 //  1. linked local development plugin
-//  2. managed version satisfying an agore.yaml constraint (error if missing)
+//  2. managed version satisfying an agore.yaml constraint; when none matches,
+//     fall back to agore-<name> on PATH if it satisfies the constraint
 //  3. highest managed installed version
 //  4. agore-<name> on PATH
 func (m *Manager) ResolveCommand(name string, configSpec *Spec) (Resolved, error) {
@@ -114,6 +115,17 @@ func (m *Manager) ResolveCommand(name string, configSpec *Spec) (Resolved, error
 		for _, iv := range versions {
 			if configSpec.Constraint.Matches(iv.Version) {
 				return Resolved{Name: name, Path: iv.Binary, Version: iv.Version.String(), Source: "managed"}, nil
+			}
+		}
+		// No managed version satisfies the declaration. Fall back to a
+		// Homebrew/mise/manual binary on PATH when it satisfies the constraint.
+		if path, ok := FindInPath(name, m.getenv()); ok {
+			if configSpec.Constraint.Kind == version.ConstraintLatest {
+				return Resolved{Name: name, Path: path, Source: "path"}, nil
+			}
+			probed := ProbeVersion(context.Background(), path)
+			if v, parseErr := version.ParseVersion(probed); parseErr == nil && configSpec.Constraint.Matches(v) {
+				return Resolved{Name: name, Path: path, Version: v.String(), Source: "path"}, nil
 			}
 		}
 		return Resolved{}, fmt.Errorf("plugin %s is declared in agore.yaml as %s but no matching version is installed; run `agore plugin sync` or `agore plugin install %s`", name, configSpec.String(), configSpec.String())
@@ -206,7 +218,7 @@ func (m *Manager) installRelease(ctx context.Context, spec Spec, rel Release, fo
 		return InstallResult{}, fmt.Errorf("create download file: %w", err)
 	}
 	tmpPath := tmpFile.Name()
-	defer os.Remove(tmpPath)
+	defer func() { _ = os.Remove(tmpPath) }()
 
 	hasher := sha256.New()
 	if _, err := m.Client.Download(ctx, archiveAsset.DownloadURL(), io.MultiWriter(tmpFile, hasher)); err != nil {

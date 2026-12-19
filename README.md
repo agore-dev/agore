@@ -1,4 +1,14 @@
-# agore
+# Agore
+
+<p align="center">
+  <a href="https://github.com/agore-dev/agore/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/agore-dev/agore/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/agore-dev/agore/releases"><img alt="Release" src="https://img.shields.io/github/v/release/agore-dev/agore"></a>
+  <a href="https://github.com/agore-dev/agore/blob/main/go.mod"><img alt="Go version" src="https://img.shields.io/github/go-mod/go-version/agore-dev/agore"></a>
+  <a href="https://github.com/agore-dev/agore/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/agore-dev/agore"></a>
+  <a href="https://github.com/agore-dev/agore/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/agore-dev/agore/actions/workflows/codeql.yml/badge.svg"></a>
+</p>
+
+<p align="center"><a href="./README.md">English</a> &middot; <a href="./README.zh-CN.md">&#31616;&#20307;&#20013;&#25991;</a></p>
 
 Unified CLI and plugin manager for the Agore toolchain.
 
@@ -17,6 +27,21 @@ Unified CLI and plugin manager for the Agore toolchain.
 
 ## Installation
 
+### Homebrew Cask (macOS and Linux)
+
+```bash
+brew install --cask agore-dev/tap/agore
+```
+
+### GitHub Actions
+
+```yaml
+- uses: agore-dev/setup-agore@v0
+```
+
+The action installs `agore` on the runner's `PATH` so later steps (for example
+`agore plugin sync`) can use it directly.
+
 ### Release binaries
 
 Download the archive for your OS/architecture from the
@@ -29,7 +54,8 @@ against `checksums.txt` (and the cosign `.sig`/`.pem` signature), and place
 ```bash
 git clone https://github.com/agore-dev/agore
 cd agore
-go build -o bin/agore ./cmd/agore
+mise install
+mise run build
 export PATH="$PWD/bin:$PATH"
 agore --help
 agore version
@@ -49,7 +75,7 @@ agore plugin sync
 
 # Run a plugin exactly as if it were installed standalone
 agore skill lint --strict
-agore eval gate
+agore eval ci gate
 
 # Inspect state
 agore plugin list
@@ -59,8 +85,9 @@ agore doctor
 
 ## `agore.yaml`
 
-`agore` discovers `agore.yaml` by walking upward from the current working
-directory, or accepts an explicit path with `--config <path>`.
+`agore.yaml` is the shared configuration file for the Agore ecosystem. `agore`
+discovers it by walking upward from the current working directory, or accepts
+an explicit path with `--config <path>`.
 
 ```yaml
 version: 1
@@ -122,18 +149,28 @@ leading `v`** (`0.4`, `0.4.2`, `1`), in `agore.yaml`, in managed directory
 paths and in CLI output. Inputs tolerate an optional leading `v`, so
 `skill@v0.4.2` equals `skill@0.4.2`. Release tags are matched as `v<version>`
 with fallback to `<version>` for repositories that do not prefix tags.
+Exact versions resolve directly through `/releases/tags/v<version>` (with
+fallback to `/releases/tags/<version>`) instead of scanning release pages.
 
 ## Managed plugin store
 
 Plugins installed from releases live in the standard data directory:
 
 ```text
+# Unix
 $XDG_DATA_HOME/agore/plugins/<name>/<version>/agore-<name>[.exe]
 $XDG_DATA_HOME/agore/plugins/<name>/current -> <version>
+
+# Windows
+%LOCALAPPDATA%\agore\plugins\<name>\<version>\agore-<name>.exe
+%LOCALAPPDATA%\agore\plugins\<name>\current -> <version>
 ```
 
-When `XDG_DATA_HOME` is unset, `~/.local/share` is used. Downloaded temporary
-archives use `$XDG_CACHE_HOME/agore/downloads` (or `~/.cache/agore/downloads`,
+When `XDG_DATA_HOME` is unset, `~/.local/share` is used. On Windows the data
+directory is `%LOCALAPPDATA%\agore` (falling back to
+`%USERPROFILE%\AppData\Local\agore`), matching `agore-dev/setup-agore`, and the
+cache is `%LOCALAPPDATA%\agore\Cache`. Downloaded temporary archives use
+`$XDG_CACHE_HOME/agore/downloads` (or `~/.cache/agore/downloads` on Unix,
 falling back to the OS temp directory). Linked local plugins and per-version
 metadata are stored alongside under the same data directory (`links.json` and
 `<version>/metadata.json`).
@@ -142,14 +179,17 @@ metadata are stored alongside under the same data directory (`links.json` and
 
 When you run `agore <plugin> [args...]`, the binary is chosen deterministically:
 
-1. **Linked local dev plugin** — a binary registered with `agore plugin link`.
-2. **`agore.yaml` constraint** — the highest installed managed version
+1. **Linked local dev plugin** - a binary registered with `agore plugin link`.
+2. **`agore.yaml` constraint** - the highest installed managed version
    satisfying the declared spec (for example `skill@0.4` picks the highest
-   installed `0.4.x`). If no installed version satisfies it, `agore` does not
-   auto-install by default; it prints an actionable error telling you to run
-   `agore plugin sync` or `agore plugin install <spec>`.
-3. **Managed latest** — the highest installed managed version of `<plugin>`.
-4. **`PATH` fallback** — `agore-<plugin>` (or `agore-<plugin>.exe`) found on
+   installed `0.4.x`). If no managed version matches, `agore` falls back to
+   `agore-<plugin>` on `PATH`: unconstrained declarations accept any `PATH`
+   binary, while constrained declarations require the binary's `--version`
+   output to parse as semver and satisfy the constraint. Otherwise it prints
+   an actionable error telling you to run `agore plugin sync` or
+   `agore plugin install <spec>`.
+3. **Managed latest** - the highest installed managed version of `<plugin>`.
+4. **`PATH` fallback** - `agore-<plugin>` (or `agore-<plugin>.exe`) found on
    `PATH`, for Homebrew / mise / manual installs.
 
 Dispatch happens before the root Cobra parser runs, so plugin flags such as
@@ -208,9 +248,10 @@ subcommand flags complete as well.
 
 Release installation is fail-closed:
 
-- The GitHub Releases API (`https://api.github.com/repos/<owner>/<repo>/releases`
-  and `/releases/latest`) is queried with
-  `Accept: application/vnd.github+json`.
+- The GitHub Releases API (`https://api.github.com/repos/<owner>/<repo>/releases`,
+  `/releases/latest` and `/releases/tags/<tag>`) is queried with
+  `Accept: application/vnd.github+json`. Release lists use `per_page=100` and
+  follow GitHub `Link` `rel="next"` pagination for up to 5 pages.
 - Assets are matched flexibly across OS aliases (`linux`/`Linux`,
   `darwin`/`Darwin`/`macOS`, `windows`/`Windows`) and architecture aliases
   (`amd64`/`x86_64`, `arm64`/`aarch64`), preferring `.tar.gz` on Unix and
@@ -222,6 +263,7 @@ Release installation is fail-closed:
 - Archives are extracted with path-traversal/zip-slip rejection to a temporary
   file in the target directory, marked executable (`0755` on Unix), and renamed
   atomically into place.
+- Release checksums are signed with cosign keyless signing (`.sig` / `.pem`).
 
 ## Environment variables
 
@@ -232,28 +274,44 @@ Release installation is fail-closed:
 | `PATH` | Fallback lookup for `agore-<plugin>` binaries and plugin execution. |
 | `NO_COLOR` | Respected by the toolchain (the CLI itself emits plain text). |
 | `GITHUB_TOKEN` / `GH_TOKEN` | Optional GitHub API token (`Authorization: Bearer`), raising rate limits for installs/updates. |
-| `XDG_DATA_HOME` | Base for the managed plugin store (defaults to `~/.local/share`). |
-| `XDG_CACHE_HOME` | Base for temporary download cache (defaults to `~/.cache`). |
+| `XDG_DATA_HOME` | Base for the managed plugin store on Unix (defaults to `~/.local/share`). |
+| `XDG_CACHE_HOME` | Base for the temporary download cache on Unix (defaults to `~/.cache`). |
+| `LOCALAPPDATA` / `USERPROFILE` | Base for the data and cache directories on Windows (falling back to the user home directory). |
 
 No custom `AGORE_*` environment variables are used or required.
 
 ## Releases
 
 Push a semantic version tag (`vX.Y.Z`) to run GoReleaser via
-`.github/workflows/release.yml`. Archives are named
-`agore_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows), accompanied by
-`checksums.txt` and cosign keyless signatures (`.sig` / `.pem`).
+`.github/workflows/release.yml`. Manual `workflow_dispatch` runs default to a
+snapshot dry run (`--snapshot --clean --skip=publish,sign`); set `dry_run=false`
+to publish. Release archives contain the binary plus `LICENSE`, `README.md`
+and `CHANGELOG.md`, are named `agore_<version>_<os>_<arch>.tar.gz` (`.zip` on
+Windows), and are accompanied by `checksums.txt` and cosign keyless signatures
+(`.sig` / `.pem`). Publishing also updates the `agore` Homebrew Cask in
+`agore-dev/homebrew-tap` using the `HOMEBREW_TAP_TOKEN` secret.
 
 ## Development
 
+Everything is pinned in [`mise.toml`](mise.toml). See
+[`CONTRIBUTING.md`](CONTRIBUTING.md) for the full contributor workflow.
+
 ```bash
-go test -race -cover ./...
-go vet ./...
-go build -o bin/agore ./cmd/agore
+mise install
+mise run build       # build bin/agore
+mise run test        # go test ./...
+mise run test:race   # go test -race -cover ./...
+mise run ci          # gofmt check + vet + race tests with coverage + build
+mise run lint        # gofmt, vet, golangci-lint, actionlint, goreleaser check
 ```
 
 The test suite mocks the GitHub Releases API with `httptest`, creates real
 `.tar.gz` and `.zip` archives, verifies valid and tampered checksums, preserves
-unknown `agore.yaml` sections, exercises link/unlink and PATH fallback, and runs
-a fake `agore-hello` executable to check verbatim arguments, stdout and
-non-zero exit-code propagation.
+unknown `agore.yaml` sections, exercises link/unlink, Windows/Unix path
+resolution, constrained and unconstrained `PATH` fallback, exact tag lookup
+and multi-page release pagination, and runs a fake `agore-hello` executable to
+check verbatim arguments, stdout and non-zero exit-code propagation.
+
+## License
+
+Apache License 2.0 - see [`LICENSE`](LICENSE).

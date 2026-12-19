@@ -109,7 +109,7 @@ func (a *App) newPluginAddCmd(configPath *string) *cobra.Command {
 				return err
 			}
 			for _, entry := range added {
-				fmt.Fprintf(a.out(), "added %s to %s\n", entry, path)
+				_, _ = fmt.Fprintf(a.out(), "added %s to %s\n", entry, path)
 			}
 			return nil
 		},
@@ -136,7 +136,7 @@ func (a *App) newPluginSyncCmd(configPath *string) *cobra.Command {
 				return err
 			}
 			if len(specs) == 0 {
-				fmt.Fprintf(a.out(), "no plugins declared in %s\n", path)
+				_, _ = fmt.Fprintf(a.out(), "no plugins declared in %s\n", path)
 				return nil
 			}
 			mgr, err := a.newManager()
@@ -148,7 +148,7 @@ func (a *App) newPluginSyncCmd(configPath *string) *cobra.Command {
 				res, err := mgr.Install(cmd.Context(), sp, false)
 				if err != nil {
 					failures++
-					fmt.Fprintf(a.err(), "error: %s: %v\n", sp.String(), err)
+					_, _ = fmt.Fprintf(a.err(), "error: %s: %v\n", sp.String(), err)
 					continue
 				}
 				printInstallResult(a.out(), res)
@@ -199,7 +199,7 @@ func (a *App) newPluginUpdateCmd(configPath *string) *cobra.Command {
 					return err
 				}
 				if len(managed) == 0 {
-					fmt.Fprintln(a.out(), "no plugins installed")
+					_, _ = fmt.Fprintln(a.out(), "no plugins installed")
 					return nil
 				}
 				for _, mp := range managed {
@@ -218,11 +218,11 @@ func (a *App) newPluginUpdateCmd(configPath *string) *cobra.Command {
 				}
 				switch {
 				case !res.Changed:
-					fmt.Fprintf(a.out(), "up to date %s %s\n", res.Name, res.To)
+					_, _ = fmt.Fprintf(a.out(), "up to date %s %s\n", res.Name, res.To)
 				case res.From != "":
-					fmt.Fprintf(a.out(), "updated %s %s -> %s\n", res.Name, res.From, res.To)
+					_, _ = fmt.Fprintf(a.out(), "updated %s %s -> %s\n", res.Name, res.From, res.To)
 				default:
-					fmt.Fprintf(a.out(), "updated %s -> %s\n", res.Name, res.To)
+					_, _ = fmt.Fprintf(a.out(), "updated %s -> %s\n", res.Name, res.To)
 				}
 			}
 			return nil
@@ -272,7 +272,7 @@ func (a *App) newPluginRemoveCmd(configPath *string) *cobra.Command {
 			"found, matching entries are removed from its plugins list as well. With\n" +
 			"--from-config, remove every plugin declared in agore.yaml.",
 		Args: cobra.ArbitraryArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(_ *cobra.Command, args []string) error {
 			if !fromConfig && len(args) == 0 {
 				return fmt.Errorf("at least one plugin name is required (or use --from-config)")
 			}
@@ -297,7 +297,7 @@ func (a *App) newPluginRemoveCmd(configPath *string) *cobra.Command {
 					names = append(names, sp.Name)
 				}
 				if len(names) == 0 {
-					fmt.Fprintf(a.out(), "no plugins declared in %s\n", path)
+					_, _ = fmt.Fprintf(a.out(), "no plugins declared in %s\n", path)
 					return nil
 				}
 			} else {
@@ -320,15 +320,15 @@ func (a *App) newPluginRemoveCmd(configPath *string) *cobra.Command {
 				}
 				if !res.Removed && !res.WasLinked {
 					if fromConfig {
-						fmt.Fprintf(a.out(), "not installed %s\n", name)
+						_, _ = fmt.Fprintf(a.out(), "not installed %s\n", name)
 						continue
 					}
 					return fmt.Errorf("plugin %s is not installed", name)
 				}
 				if len(res.Versions) > 0 {
-					fmt.Fprintf(a.out(), "removed %s %s\n", name, strings.Join(res.Versions, ", "))
+					_, _ = fmt.Fprintf(a.out(), "removed %s %s\n", name, strings.Join(res.Versions, ", "))
 				} else {
-					fmt.Fprintf(a.out(), "removed %s\n", name)
+					_, _ = fmt.Fprintf(a.out(), "removed %s\n", name)
 				}
 			}
 			if found {
@@ -345,7 +345,7 @@ func (a *App) newPluginRemoveCmd(configPath *string) *cobra.Command {
 					if err := config.SavePlugins(path, updated); err != nil {
 						return err
 					}
-					fmt.Fprintf(a.out(), "updated %s\n", path)
+					_, _ = fmt.Fprintf(a.out(), "updated %s\n", path)
 				}
 			}
 			return nil
@@ -360,7 +360,7 @@ func (a *App) newPluginListCmd(configPath *string) *cobra.Command {
 		Use:   "list",
 		Short: "List installed, linked, PATH and agore.yaml plugins",
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(_ *cobra.Command, _ []string) error {
 			mgr, err := a.newManager()
 			if err != nil {
 				return err
@@ -375,9 +375,9 @@ func (a *App) newPluginListCmd(configPath *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(out, "Installed plugins:")
+			_, _ = fmt.Fprintln(out, "Installed plugins:")
 			if len(managed) == 0 {
-				fmt.Fprintln(out, "  (none)")
+				_, _ = fmt.Fprintln(out, "  (none)")
 			}
 			for _, mp := range managed {
 				versions := make([]string, 0, len(mp.Versions))
@@ -388,16 +388,16 @@ func (a *App) newPluginListCmd(configPath *string) *cobra.Command {
 				if current == "" {
 					current = versions[0]
 				}
-				fmt.Fprintf(out, "  %s %s (current: %s)\n", mp.Name, strings.Join(versions, ", "), current)
+				_, _ = fmt.Fprintf(out, "  %s %s (current: %s)\n", mp.Name, strings.Join(versions, ", "), current)
 			}
 
 			links, err := mgr.Store.LoadLinks()
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(out, "Linked plugins:")
+			_, _ = fmt.Fprintln(out, "Linked plugins:")
 			if len(links) == 0 {
-				fmt.Fprintln(out, "  (none)")
+				_, _ = fmt.Fprintln(out, "  (none)")
 			}
 			linkNames := make([]string, 0, len(links))
 			for name := range links {
@@ -405,29 +405,29 @@ func (a *App) newPluginListCmd(configPath *string) *cobra.Command {
 			}
 			sort.Strings(linkNames)
 			for _, name := range linkNames {
-				fmt.Fprintf(out, "  %s -> %s\n", name, links[name])
+				_, _ = fmt.Fprintf(out, "  %s -> %s\n", name, links[name])
 			}
 
 			pathPlugins := plugin.ScanPath(a.getenv())
-			fmt.Fprintln(out, "PATH plugins:")
+			_, _ = fmt.Fprintln(out, "PATH plugins:")
 			if len(pathPlugins) == 0 {
-				fmt.Fprintln(out, "  (none)")
+				_, _ = fmt.Fprintln(out, "  (none)")
 			}
 			for _, name := range plugin.SortedPathNames(pathPlugins) {
-				fmt.Fprintf(out, "  %s -> %s\n", name, pathPlugins[name])
+				_, _ = fmt.Fprintf(out, "  %s -> %s\n", name, pathPlugins[name])
 			}
 
 			if !found {
-				fmt.Fprintln(out, "Config: (none)")
+				_, _ = fmt.Fprintln(out, "Config: (none)")
 				return nil
 			}
-			fmt.Fprintf(out, "Config: %s\n", path)
+			_, _ = fmt.Fprintf(out, "Config: %s\n", path)
 			if len(cfg.Plugins) == 0 {
-				fmt.Fprintln(out, "  plugins: (none)")
+				_, _ = fmt.Fprintln(out, "  plugins: (none)")
 			} else {
-				fmt.Fprintln(out, "  plugins:")
+				_, _ = fmt.Fprintln(out, "  plugins:")
 				for _, entry := range cfg.Plugins {
-					fmt.Fprintf(out, "    - %s\n", entry)
+					_, _ = fmt.Fprintf(out, "    - %s\n", entry)
 				}
 			}
 			return nil
@@ -442,7 +442,7 @@ func (a *App) newPluginLinkCmd() *cobra.Command {
 		Long: "Register a local agore-<name> binary as the highest-priority source for\n" +
 			"`agore <name>`. No custom environment variables are needed.",
 		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(_ *cobra.Command, args []string) error {
 			binaryPath, err := a.resolvePath(args[0])
 			if err != nil {
 				return err
@@ -455,7 +455,7 @@ func (a *App) newPluginLinkCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(a.out(), "linked %s -> %s\n", res.Name, res.Path)
+			_, _ = fmt.Fprintf(a.out(), "linked %s -> %s\n", res.Name, res.Path)
 			return nil
 		},
 	}
@@ -466,7 +466,7 @@ func (a *App) newPluginUnlinkCmd() *cobra.Command {
 		Use:   "unlink <name>",
 		Short: "Remove a linked local plugin",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(_ *cobra.Command, args []string) error {
 			mgr, err := a.newManager()
 			if err != nil {
 				return err
@@ -474,7 +474,7 @@ func (a *App) newPluginUnlinkCmd() *cobra.Command {
 			if _, err := mgr.Unlink(args[0]); err != nil {
 				return err
 			}
-			fmt.Fprintf(a.out(), "unlinked %s\n", args[0])
+			_, _ = fmt.Fprintf(a.out(), "unlinked %s\n", args[0])
 			return nil
 		},
 	}
@@ -494,10 +494,10 @@ func parseSpecArgs(args []string) ([]plugin.Spec, error) {
 
 func printInstallResult(w io.Writer, res plugin.InstallResult) {
 	if res.AlreadyInstalled {
-		fmt.Fprintf(w, "already installed %s %s\n", res.Name, res.Version)
+		_, _ = fmt.Fprintf(w, "already installed %s %s\n", res.Name, res.Version)
 		return
 	}
-	fmt.Fprintf(w, "installed %s %s\n", res.Name, res.Version)
+	_, _ = fmt.Fprintf(w, "installed %s %s\n", res.Name, res.Version)
 }
 
 func upsertPluginEntry(entries []string, name, replacement string) []string {
